@@ -23,8 +23,9 @@ nix run github:boze46/bcmr-flake -- --version
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
     bcmr-flake.url = "github:boze46/bcmr-flake";
-    # 让本仓的 nixpkgs 与主配置一致,避免重复求值两份 nixpkgs
-    bcmr-flake.inputs.nixpkgs.follows = "nixpkgs";
+    # 可选:让本仓 nixpkgs 与主配置一致,避免求值两份 nixpkgs。
+    # 代价是本机哈希与 CI 不同,吃不到 Cachix 缓存(详见「缓存」一节)。
+    # bcmr-flake.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs = { nixpkgs, bcmr-flake, ... }: {
@@ -48,6 +49,19 @@ nix flake update bcmr-flake   # 升级 bcmr 本体和 nixpkgs 锁定
 - 用 `cargoLock.lockFile` 逐 crate 校验，不需要 `cargoHash`，上游也没有 git 依赖。
 - `doCheck = false`：上游 HEAD 的测试代码与库 API 脱节，编译不过；二进制本体正常，验证交给上游 CI。
 - nixpkgs 26 起 `cargo-setup-hook` 无条件导出 `AWS_LC_SYS_USE_SYSTEM=1` 和 `ZSTD_SYS_USE_PKG_CONFIG=1`。vendored 构建不吃 `default-crate-overrides`，所以这里显式加了 `aws-lc`、`zstd`、`pkg-config`，否则 `aws-lc-sys` 的 `build.rs` 会 panic。依赖链：`self_update → rustls → aws-lc-rs`。
+
+## 缓存
+
+CI 构建产物推到公共 Cachix 缓存 `bcmr-flake`，其他机器直接下载，不用本地编译。
+
+```ini
+extra-substituters = https://bcmr-flake.cachix.org
+extra-trusted-public-keys = bcmr-flake.cachix.org-1:ENdH++zow3mTbbjPrAFRu98pX32RRaHlJOHk1eQ7G+A=
+```
+
+或者用 `cachix use bcmr-flake` 自动写入。
+
+注意：缓存按 derivation 哈希命中，跟着本仓 `flake.lock` 的 nixpkgs 走。消费方如果覆盖 nixpkgs（例如 `inputs.bcmr-flake.inputs.nixpkgs.follows = "nixpkgs"`），本地会用另一份 nixpkgs 求值，哈希不同 → 不会命中缓存。要吃到缓存就别覆盖 nixpkgs。
 
 ## 平台
 
