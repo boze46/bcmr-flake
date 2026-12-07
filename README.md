@@ -1,0 +1,66 @@
+# bcmr-flake
+
+[BCMR](https://github.com/Bengerthelorf/bcmr)（Better Copy Move Remove）的 Nix flake。上游只发布 Cargo 源码和预编译二进制，没有 `flake.nix`，也不在 nixpkgs 里；这个仓库把它包成可直接安装的 package + overlay。
+
+## 用法
+
+### 直接安装
+
+```bash
+nix profile install github:boze46/bcmr-flake
+```
+
+### 临时运行
+
+```bash
+nix run github:boze46/bcmr-flake -- --version
+```
+
+### 作为 flake input（推荐,随 `nix flake update` 升级）
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
+    bcmr-flake.url = "github:boze46/bcmr-flake";
+    # 让本仓的 nixpkgs 与主配置一致,避免重复求值两份 nixpkgs
+    bcmr-flake.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { nixpkgs, bcmr-flake, ... }: {
+    # 方式一:overlay
+    # nixpkgs.overlays = [ bcmr-flake.overlays.default ];
+    # 之后用 pkgs.bcmr
+
+    # 方式二:直接用 package
+    # home.packages = [ bcmr-flake.packages.${system}.bcmr ];
+  };
+}
+```
+
+```bash
+nix flake update bcmr-flake   # 升级 bcmr 本体和 nixpkgs 锁定
+```
+
+## 构建细节
+
+- 版本号从上游 `Cargo.toml` 读，不需要手改。
+- 用 `cargoLock.lockFile` 逐 crate 校验，不需要 `cargoHash`，上游也没有 git 依赖。
+- `doCheck = false`：上游 HEAD 的测试代码与库 API 脱节，编译不过；二进制本体正常，验证交给上游 CI。
+- nixpkgs 26 起 `cargo-setup-hook` 无条件导出 `AWS_LC_SYS_USE_SYSTEM=1` 和 `ZSTD_SYS_USE_PKG_CONFIG=1`。vendored 构建不吃 `default-crate-overrides`，所以这里显式加了 `aws-lc`、`zstd`、`pkg-config`，否则 `aws-lc-sys` 的 `build.rs` 会 panic。依赖链：`self_update → rustls → aws-lc-rs`。
+
+## 平台
+
+`x86_64-linux`、`aarch64-linux`、`x86_64-darwin`、`aarch64-darwin`。CI 在 Ubuntu 与 macOS 上构建并跑 `bcmr --version`。
+
+## 维护
+
+```bash
+nix flake update             # 同时追 nixpkgs 与上游 bcmr
+nix flake update bcmr        # 只追上游
+nix build .#default          # 本地验证
+```
+
+CI 每周一自动构建一次，上游改动导致构建失败会直接在 Actions 里暴露。
+
+上游版权：Apache-2.0，见 [Bengerthelorf/bcmr](https://github.com/Bengerthelorf/bcmr)。
