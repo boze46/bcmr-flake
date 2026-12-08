@@ -75,7 +75,7 @@
         bcmr = self.packages.${prev.stdenv.hostPlatform.system}.bcmr;
       };
 
-      # Home Manager 模块:programs.bcmr.enable / enableZshIntegration / zshIntegration.cmd
+      # Home Manager 模块:programs.bcmr.enable / enableZshIntegration / zshIntegration.prefix
       homeModules.default =
         {
           config,
@@ -86,20 +86,12 @@
         let
           cfg = config.programs.bcmr;
 
-          # --cmd 带可选值:不传时上游给 bcp/bmv/brm;传空串才是接管 cp/mv/rm。
-          # --suffix 必须和 --cmd 同时出现,所以有 suffix 时强制带上 cmd(null 视为 "")。
-          cmdArgs =
-            if cfg.zshIntegration.cmd == null && cfg.zshIntegration.suffix == null then
-              [ ]
-            else
-              [
-                "--cmd"
-                (if cfg.zshIntegration.cmd == null then "" else cfg.zshIntegration.cmd)
-              ]
-              ++ lib.optionals (cfg.zshIntegration.suffix != null) [
-                "--suffix"
-                cfg.zshIntegration.suffix
-              ];
+          # bcmr 的 --cmd 就是包装前缀:null 不传(上游默认 bcp/bmv/brm),
+          # "" 接管原生 cp/mv/rm,"b" 生成 bcp/bmv/brm。
+          cmdArgs = lib.optionals (cfg.zshIntegration.prefix != null) [
+            "--cmd"
+            cfg.zshIntegration.prefix
+          ];
 
           # 和 dotfiles 里 zoxide/starship 的做法一致:init 输出构建期固化成
           # store 文件,开 shell 只 source,省掉每次 fork+exec。
@@ -121,7 +113,7 @@
             enableZshIntegration = lib.mkEnableOption "zsh 集成(cp/mv/rm 包装与补全)";
 
             zshIntegration = {
-              cmd = lib.mkOption {
+              prefix = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
                 default = null;
                 example = "";
@@ -129,17 +121,6 @@
                   传给 `bcmr init --cmd` 的包装前缀。`null` 不传该参数,上游默认
                   生成 bcp/bmv/brm;空串 `""` 接管原生 cp/mv/rm;`"b"` 生成
                   bcp/bmv/brm。
-                '';
-              };
-
-              suffix = lib.mkOption {
-                type = lib.types.nullOr lib.types.str;
-                default = null;
-                example = "x";
-                description = ''
-                  传给 `bcmr init --suffix` 的包装后缀,例如 `"x"` 生成
-                  cpx/mvx/rmx。上游要求它与 `--cmd` 同时出现,单独设置时按
-                  `--cmd ""` 处理。
                 '';
               };
             };

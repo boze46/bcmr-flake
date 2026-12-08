@@ -43,6 +43,36 @@ nix run github:boze46/bcmr-flake -- --version
 nix flake update bcmr-flake   # 升级 bcmr 本体和 nixpkgs 锁定
 ```
 
+### Home Manager 模块
+
+```nix
+{
+  homeConfigurations.boze = home-manager.lib.homeManagerConfiguration {
+    inherit pkgs;
+    modules = [
+      ./home.nix
+      bcmr-flake.homeModules.default
+    ];
+  };
+
+  # 在 home.nix 或任意模块里:
+  programs.bcmr = {
+    enable = true;
+    enableZshIntegration = true;   # cp/mv/rm 包装 + 补全,构建期固化,不每次 fork
+    zshIntegration.prefix = "";    # "" = 接管 cp/mv/rm;null = 上游默认 bcp/bmv/brm;"b" = bcp/bmv/brm
+  };
+}
+```
+
+选项:
+
+| 选项 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `programs.bcmr.enable` | bool | `false` | 安装 bcmr |
+| `programs.bcmr.package` | package | 本 flake 的包 | 可换成自己 build 的版本 |
+| `programs.bcmr.enableZshIntegration` | bool | `false` | 生成并 source zsh 集成 |
+| `programs.bcmr.zshIntegration.prefix` | `nullOr str` | `null` | 传给 `bcmr init --cmd`,即包装前缀 |
+
 ## 构建细节
 
 - 版本号从上游 `Cargo.toml` 读，不需要手改。
