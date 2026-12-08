@@ -75,6 +75,89 @@
         bcmr = self.packages.${prev.stdenv.hostPlatform.system}.bcmr;
       };
 
+      # Home Manager 模块:programs.bcmr.enable / enableZshIntegration / zshIntegration.cmd
+      homeModules.default =
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        let
+          cfg = config.programs.bcmr;
+
+          # --cmd 带可选值:不传时上游给 bcp/bmv/brm;传空串才是接管 cp/mv/rm。
+          # --suffix 必须和 --cmd 同时出现,所以有 suffix 时强制带上 cmd(null 视为 "")。
+          cmdArgs =
+            if cfg.zshIntegration.cmd == null && cfg.zshIntegration.suffix == null then
+              [ ]
+            else
+              [
+                "--cmd"
+                (if cfg.zshIntegration.cmd == null then "" else cfg.zshIntegration.cmd)
+              ]
+              ++ lib.optionals (cfg.zshIntegration.suffix != null) [
+                "--suffix"
+                cfg.zshIntegration.suffix
+              ];
+
+          # 和 dotfiles 里 zoxide/starship 的做法一致:init 输出构建期固化成
+          # store 文件,开 shell 只 source,省掉每次 fork+exec。
+          initZsh = pkgs.runCommand "bcmr-init-zsh" { } ''
+            HOME=$TMPDIR ${lib.getExe cfg.package} init zsh ${lib.escapeShellArgs cmdArgs} > $out
+          '';
+        in
+        {
+          options.programs.bcmr = {
+            enable = lib.mkEnableOption "bcmr (Better Copy Move Remove)";
+
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = self.packages.${pkgs.stdenv.hostPlatform.system}.bcmr;
+              defaultText = lib.literalExpression "bcmr-flake.packages.${pkgs.system}.bcmr";
+              description = "要使用的 bcmr 包。";
+            };
+
+            enableZshIntegration = lib.mkEnableOption "zsh 集成(cp/mv/rm 包装与补全)";
+
+            zshIntegration = {
+              cmd = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                example = "";
+                description = ''
+                  传给 `bcmr init --cmd` 的包装前缀。`null` 不传该参数,上游默认
+                  生成 bcp/bmv/brm;空串 `""` 接管原生 cp/mv/rm;`"b"` 生成
+                  bcp/bmv/brm。
+                '';
+              };
+
+              suffix = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                example = "x";
+                description = ''
+                  传给 `bcmr init --suffix` 的包装后缀,例如 `"x"` 生成
+                  cpx/mvx/rmx。上游要求它与 `--cmd` 同时出现,单独设置时按
+                  `--cmd ""` 处理。
+                '';
+              };
+            };
+          };
+
+          config = lib.mkIf cfg.enable {
+            home.packages = [ cfg.package ];
+
+            # 1100:在 zim 的 compinit(560)之后能注册补全,又早于 shellAliases(1500),
+            # 别名表仍可覆盖这里的定义。
+            programs.zsh.initContent = lib.mkIf cfg.enableZshIntegration (
+              lib.mkOrder 1100 ''
+                source ${initZsh}
+              ''
+            );
+          };
+        };
+
       # nix run github:boze46/bcmr-flake
       apps = forAllSystems (pkgs: {
         default = {
